@@ -2,6 +2,7 @@ import os
 import math
 import requests
 import pandas as pd
+from model import NBAModel
 
 API_KEY = os.getenv("ODDS_API_KEY")
 SPORT = "basketball_nba"
@@ -43,6 +44,7 @@ def fetch_odds():
     return r.json()
 
 def main():
+    model = NBAModel()
     data = fetch_odds()
 
     rows = []
@@ -55,7 +57,53 @@ def main():
                 if key not in ("h2h", "spreads", "totals"):
                     continue
                 for o in m.get("outcomes", []):
-                    rows.append({
+                    price = o.get("price")
+        team = o.get("name")
+        point = o.get("point", None)
+
+        if price is None:       
+            continue
+
+        # Convert American odds to implied probability
+        if price > 0:
+            implied_prob = 100 / (price + 100)
+        else:
+            implied_prob = abs(price) / (abs(price) + 100)
+
+        # Get model probability
+        if key == "h2h":
+            model_prob = model.win_probability(
+                game["home_team"],
+                game["away_team"]
+            )
+
+            if team != game["home_team"]:
+                model_prob = 1 - model_prob
+
+        elif key == "spreads":
+            model_prob = model.spread_probability(
+                game["home_team"],
+                game["away_team"],
+                point
+            )
+
+        elif key == "totals":
+            model_prob = model.total_probability(
+                game["home_team"],
+                game["away_team"],
+                point,
+                team
+            )
+
+        else:
+            continue
+
+        ev = model_prob - implied_prob
+
+        if ev <= 0:
+            continue
+
+            rows.append({
                         "game": game_label,
                         "market": key,
                         "book": book_name,
